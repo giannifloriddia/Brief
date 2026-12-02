@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import brief.controllers.AppController
+import brief.models.Models
 
 @Composable
 fun ModelsView(controller: AppController) {
@@ -53,7 +54,13 @@ fun ModelsView(controller: AppController) {
                         }
                     }
 
-                    Text("These models are stored on your disk and used by Apple Silicon (MLX) or Universal (GGUF) engines. Ollama models are managed separately via the Ollama App.", color = ThemeColors.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp))
+                    Text(
+                        if (Models.MLX_SUPPORTED)
+                            "These models are stored on your disk and used by the Apple Silicon (MLX) or Universal (GGUF) engines. Ollama models are managed separately via the Ollama App."
+                        else
+                            "These models are stored on your disk and used by the Universal (Whisper/GGUF) engines. Ollama models are managed separately via the Ollama App.",
+                        color = ThemeColors.TextMuted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 12.dp)
+                    )
 
                     OutlinedTextField(
                         value = modelsText,

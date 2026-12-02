@@ -22,10 +22,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import brief.controllers.AppController
+import brief.models.Backends
 import brief.models.Models
 import brief.models.Preferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -43,29 +45,54 @@ fun StudioView(
     var exportDir by remember { mutableStateOf(Preferences.get("exportDir", "~/Desktop/Brief_Notes")) }
     var selectedSubject by remember { mutableStateOf("(Root)") }
 
-    val whisperBackends = listOf("Mac Native (MLX)", "Windows/Linux (Cross)")
-    val llmBackends = listOf("Mac Native (MLX)", "Windows/Linux (GGUF)", "Ollama (Local API)")
+    val whisperBackends = if (Models.MLX_SUPPORTED) listOf(Backends.MLX, Backends.WHISPER_UNIVERSAL) else listOf(Backends.WHISPER_UNIVERSAL)
+    val llmBackends = buildList {
+        if (Models.MLX_SUPPORTED) add(Backends.MLX)
+        add(Backends.GGUF)
+        add(Backends.OLLAMA)
+    }
     val promptTypes = listOf("Short Summary", "Detailed Notes", "Exam Q&A")
 
-    var whisperBackend by remember { mutableStateOf(Preferences.get("whisperBackend", whisperBackends[0])) }
-    var llmBackend by remember { mutableStateOf(Preferences.get("llmBackend", llmBackends[0])) }
+    // Normalize backends saved by older versions (or on another OS) so an
+    // unavailable backend is never pre-selected.
+    fun normalizeBackend(saved: String, available: List<String>): String =
+        if (available.contains(saved)) saved else available.first()
+
+    var whisperBackend by remember { mutableStateOf(normalizeBackend(Preferences.get("whisperBackend", whisperBackends[0]), whisperBackends)) }
+    var llmBackend by remember { mutableStateOf(normalizeBackend(Preferences.get("llmBackend", llmBackends[0]), llmBackends)) }
     var ollamaModels by remember { mutableStateOf(listOf<String>()) }
     var downloadedModels by remember { mutableStateOf(listOf<String>()) }
+    var whisperModels by remember { mutableStateOf(listOf<String>()) }
+    var llmModels by remember { mutableStateOf(listOf<String>()) }
+    var modelsRefreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        ollamaModels = withContext(Dispatchers.IO) { Models.fetchOllamaModels() }
-        downloadedModels = withContext(Dispatchers.IO) { controller.getDownloadedModels().first }
+    suspend fun refreshModelLists() {
+        modelsRefreshing = true
+        try {
+            ollamaModels = withContext(Dispatchers.IO) { Models.fetchOllamaModels() }
+            downloadedModels = withContext(Dispatchers.IO) { controller.getDownloadedModels().first }
+            whisperModels = withContext(Dispatchers.IO) { Models.getWhisperModels(whisperBackend) }
+            llmModels = withContext(Dispatchers.IO) {
+                if (llmBackend == Backends.OLLAMA) ollamaModels else Models.getLlmModels(llmBackend)
+            }
+        } finally {
+            modelsRefreshing = false
+        }
     }
 
-    val whisperModels = if (whisperBackend == "Mac Native (MLX)") Models.WHISPER_MLX_MODELS else Models.WHISPER_CROSS_MODELS
-    val llmModels = when (llmBackend) {
-        "Mac Native (MLX)" -> Models.LLM_MLX_MODELS
-        "Windows/Linux (GGUF)" -> Models.LLM_GGUF_MODELS
-        else -> ollamaModels.ifEmpty { listOf("llama3.1", "gemma2") }
+    LaunchedEffect(Unit) { refreshModelLists() }
+    // Re-fetch the model list whenever a backend changes (MLX vs GGUF vs Ollama)
+    LaunchedEffect(whisperBackend) {
+        whisperModels = withContext(Dispatchers.IO) { Models.getWhisperModels(whisperBackend) }
+    }
+    LaunchedEffect(llmBackend, ollamaModels) {
+        llmModels = withContext(Dispatchers.IO) {
+            if (llmBackend == Backends.OLLAMA) ollamaModels else Models.getLlmModels(llmBackend)
+        }
     }
 
     var whisperModel by remember { mutableStateOf(Preferences.get("whisperModel", whisperModels.firstOrNull() ?: "")) }
-    var llmModel by remember { mutableStateOf(Preferences.get("llmModel", llmModels.firstOrNull() ?: "")) }
+    var llmModel by remember { mutableStateOf(Preferences.get("llmModel", "")) }
     var promptType by remember { mutableStateOf(Preferences.get("promptType", promptTypes[1])) }
 
     LaunchedEffect(audioPath) { Preferences.set("audioPath", audioPath) }
@@ -78,11 +105,15 @@ fun StudioView(
     LaunchedEffect(whisperModel) { if (whisperModel.isNotEmpty()) Preferences.set("whisperModel", whisperModel) }
     LaunchedEffect(llmModel) { if (llmModel.isNotEmpty()) Preferences.set("llmModel", llmModel) }
 
-    LaunchedEffect(whisperBackend) {
-        if (!whisperModels.contains(whisperModel)) whisperModel = whisperModels.firstOrNull() ?: ""
+    LaunchedEffect(whisperBackend, whisperModels) {
+        if (whisperModels.isNotEmpty() && !whisperModels.contains(whisperModel)) {
+            whisperModel = whisperModels.firstOrNull() ?: ""
+        }
     }
-    LaunchedEffect(llmBackend, ollamaModels) {
-        if (!llmModels.contains(llmModel)) llmModel = llmModels.firstOrNull() ?: ""
+    LaunchedEffect(llmBackend, llmModels) {
+        if (llmModels.isNotEmpty() && !llmModels.contains(llmModel)) {
+            llmModel = llmModels.firstOrNull() ?: ""
+        }
     }
 
     val scrollState = rememberScrollState()
@@ -159,7 +190,26 @@ fun StudioView(
 
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    Text("2. AI Engines (Local)", fontWeight = FontWeight.Bold, color = ThemeColors.TextMain, modifier = Modifier.padding(bottom = 16.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+                    ) {
+                        Text("2. AI Engines (Local)", fontWeight = FontWeight.Bold, color = ThemeColors.TextMain)
+                        Button(
+                            onClick = { coroutineScope.launch { refreshModelLists() } },
+                            enabled = !modelsRefreshing && !isProcessing,
+                            colors = ButtonDefaults.buttonColors(backgroundColor = ThemeColors.SurfaceVariant, contentColor = ThemeColors.TextMain),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(if (modelsRefreshing) "🔄 Checking for new models..." else "🔄 Refresh models")
+                        }
+                    }
+                    Text(
+                        "Model lists are fetched live from the HuggingFace Hub, so newly released models appear automatically.",
+                        color = ThemeColors.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 16.dp)
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
                         ModernDropdown(

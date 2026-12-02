@@ -65,7 +65,15 @@ def main():
     sys.stdout.reconfigure(line_buffering=True)
     
     try:
-        if action == "transcribe":
+        if action == "list_models":
+            # bridge.py list_models
+            # Discovers up-to-date model lists from the HuggingFace Hub and
+            # reports environment info (has_mlx, platform). Used by the app UI
+            # or for debugging; never runs at import time.
+            print(f"JSON_RESULT:{json.dumps(models.list_available_models())}")
+            sys.stdout.flush()
+
+        elif action == "transcribe":
             # bridge.py transcribe <audio_path> <language> <backend> <model_id>
             audio_path = sys.argv[2]
             language = sys.argv[3]

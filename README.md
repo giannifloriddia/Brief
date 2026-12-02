@@ -42,7 +42,8 @@ The app should be simple: upload audio, transcribe locally with Whisper, then su
 - **Open source:** Transparent architecture, model choices, and privacy behavior.
 - **Cross-platform:** One codebase that runs on macOS, Windows, Linux.
 - **European language first:** Optimized for European languages and variants (e.g., European Portuguese).
-- **Flexible inference:** Support MLX and other local backends.
+- **Flexible inference:** Support MLX and other local backends. MLX options appear only on Apple Silicon Macs.
+- **Always-fresh models:** Model lists are discovered live from the HuggingFace Hub, so newly released Whisper/Gemma models show up automatically - no app update needed.
 
 ---
 
@@ -54,9 +55,10 @@ To build Brief from scratch, you will need the following installed on your machi
    - **Mac:** `brew install openjdk@21`
    - **Windows:** Download from [Adoptium](https://adoptium.net/) or use `winget install Microsoft.OpenJDK.21`
    - **Linux:** `sudo apt install openjdk-21-jdk`
-2. **Python 3.10+**
-   - **Mac:** `brew install python`
-   - **Windows:** Download from [Python.org](https://python.org)
+2. **Python 3.11 - 3.13**
+   - The build automatically prefers `python3.13` / `python3.12` / `python3.11` if available, because the native ML dependencies (PyAV, CTranslate2, MLX) do not yet ship wheels for the very newest Python releases.
+   - **Mac:** `brew install python@3.12`
+   - **Windows:** Download from [Python.org](https://python.org) (the `py` launcher is used to pick the best version)
    - **Linux:** `sudo apt install python3 python3-pip python3-venv`
 3. **Git**
    - Needed to clone the repository.
@@ -72,7 +74,9 @@ cd Brief
 ```
 
 ### 2. Setup the Python ML Engine (Automatic)
-Brief relies on a Python bridge for local MLX and Whisper inference. The `venv` and its dependencies are created **automatically** by Gradle the first time you run or package the app (via the `setupPythonEngineVenv` task).
+Brief relies on a Python bridge for local Whisper and LLM inference. The `venv` and its dependencies are created **automatically** by Gradle the first time you run or package the app (via the `setupPythonEngineVenv` task). This works on macOS, Windows, and Linux: MLX dependencies are installed only on Apple Silicon (via environment markers in `requirements.txt`), so the same requirements file is safe on every OS.
+
+> **Windows/Linux note:** `llama-cpp-python` compiles from source on these platforms, so a C/C++ toolchain is required (Visual Studio Build Tools with MSVC on Windows, or `gcc`/`build-essential` on Linux).
 
 If you prefer to set it up manually (e.g., to iterate on the Python engine outside Gradle):
 

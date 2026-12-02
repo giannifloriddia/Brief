@@ -1,48 +1,73 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
-# Collect all data files, binaries, and hidden imports for MLX packages.
-# MLX has native .dylib, .metallib, and .so files that PyInstaller won't auto-detect.
-mlx_datas, mlx_binaries, mlx_hiddenimports = collect_all('mlx')
-mlx_whisper_datas, mlx_whisper_binaries, mlx_whisper_hiddenimports = collect_all('mlx_whisper')
-mlx_lm_datas, mlx_lm_binaries, mlx_lm_hiddenimports = collect_all('mlx_lm')
 
-# Also collect faster-whisper, llama-cpp, huggingface, and imageio-ffmpeg dependencies
-# imageio_ffmpeg bundles its own ffmpeg binary as package data that must be collected
-fw_datas, fw_binaries, fw_hiddenimports = collect_all('faster_whisper')
-hf_datas, hf_binaries, hf_hiddenimports = collect_all('huggingface_hub')
-ff_datas, ff_binaries, ff_hiddenimports = collect_all('imageio_ffmpeg')
+def try_collect(package):
+    """collect_all() for a package that may not be installed on this platform.
 
-import mlx
-import os
-mlx_metallib_path = os.path.join(mlx.__path__[0], 'lib', 'mlx.metallib')
-extra_datas = [(mlx_metallib_path, '.')] if os.path.exists(mlx_metallib_path) else []
+    MLX only exists on Apple Silicon Macs; on Windows/Linux builds the MLX
+    packages are absent from the venv (see requirements.txt environment
+    markers) and collect_all('mlx') would crash the build.
+    """
+    try:
+        return collect_all(package)
+    except Exception:
+        return ([], [], [])
 
-all_datas = mlx_datas + mlx_whisper_datas + mlx_lm_datas + fw_datas + hf_datas + ff_datas + extra_datas
-all_binaries = mlx_binaries + mlx_whisper_binaries + mlx_lm_binaries + fw_binaries + hf_binaries + ff_binaries
-all_hiddenimports = (
-    mlx_hiddenimports + mlx_whisper_hiddenimports + mlx_lm_hiddenimports +
-    fw_hiddenimports + hf_hiddenimports + ff_hiddenimports +
-    collect_submodules('mlx') +
-    collect_submodules('mlx_lm') +
-    collect_submodules('mlx_lm.models') +
-    collect_submodules('mlx_whisper') +
-    [
-        'imageio_ffmpeg',
-        'imageio_ffmpeg._utils',
-        'requests',
-        'urllib3',
-        'certifi',
-        'charset_normalizer',
-        'idna',
-        'tqdm',
-        'regex',
-        'safetensors',
-        'tokenizers',
-        'sentencepiece',
-        'numpy',
-    ]
-)
+
+def try_submodules(package):
+    try:
+        return collect_submodules(package)
+    except Exception:
+        return []
+
+
+# Collect all data files, binaries, and hidden imports per platform.
+all_datas = []
+all_binaries = []
+all_hiddenimports = []
+
+# MLX stack: only present on macOS arm64 venvs.
+for pkg in ('mlx', 'mlx_whisper', 'mlx_lm'):
+    datas, binaries, hiddenimports = try_collect(pkg)
+    all_datas += datas
+    all_binaries += binaries
+    all_hiddenimports += hiddenimports + try_submodules(pkg)
+all_hiddenimports += try_submodules('mlx_lm.models')
+
+# MLX's Metal kernel library is a loose data file PyInstaller misses.
+try:
+    import mlx
+    mlx_metallib_path = os.path.join(mlx.__path__[0], 'lib', 'mlx.metallib')
+    if os.path.exists(mlx_metallib_path):
+        all_datas.append((mlx_metallib_path, '.'))
+except ImportError:
+    pass
+
+# Cross-platform engines and shared dependencies.
+# imageio_ffmpeg bundles its own ffmpeg binary as package data that must be collected.
+for pkg in ('faster_whisper', 'llama_cpp', 'huggingface_hub', 'imageio_ffmpeg'):
+    datas, binaries, hiddenimports = try_collect(pkg)
+    all_datas += datas
+    all_binaries += binaries
+    all_hiddenimports += hiddenimports
+
+all_hiddenimports += [
+    'imageio_ffmpeg',
+    'imageio_ffmpeg._utils',
+    'requests',
+    'urllib3',
+    'certifi',
+    'charset_normalizer',
+    'idna',
+    'tqdm',
+    'regex',
+    'safetensors',
+    'tokenizers',
+    'sentencepiece',
+    'numpy',
+]
 
 a = Analysis(
     ['bridge.py'],

@@ -1,6 +1,7 @@
 import platform
 import os
 import shutil
+import sys
 import requests
 from pathlib import Path
 from huggingface_hub import hf_hub_download, HfApi
@@ -19,45 +20,83 @@ if platform.system() == "Darwin" and platform.machine() == "arm64":
         generate = _generate
         HAS_MLX = True
     except Exception as e:
-        print(f"MLX import failed: {e}")
+        # Never stdout: stdout is the transcript/notes stream read by the app.
+        print(f"MLX import failed: {e}", file=sys.stderr)
         pass
 
 # --- MODEL LISTS ---
-def fetch_hf_models(filter_tags=None, search_query=None, limit=5, fallback=None):
-    try:
-        api = HfApi()
-        models = api.list_models(filter=filter_tags, search=search_query, sort="downloads", direction=-1, limit=limit)
-        return [m.id for m in models]
-    except Exception:
-        return fallback or []
-
-WHISPER_MLX_MODELS = fetch_hf_models(filter_tags=["mlx", "whisper"], fallback=[
+# Curated fallbacks, used only when the HuggingFace Hub is unreachable.
+# The app UI normally discovers models live from the Hub API, so these do not
+# need frequent updates. IMPORTANT: model lists are fetched on demand (via the
+# list_models bridge action), never at import time, so starting the bridge
+# never blocks on the network.
+FALLBACK_WHISPER_MLX_MODELS = [
     "mlx-community/whisper-large-v3-turbo",
     "mlx-community/whisper-large-v3-mlx",
-])
+]
 
-WHISPER_CROSS_MODELS = fetch_hf_models(search_query="faster-whisper", fallback=[
-    "Systran/faster-whisper-large-v3", 
-    "Systran/faster-whisper-small"
-])
+FALLBACK_WHISPER_CROSS_MODELS = [
+    "Systran/faster-whisper-large-v3",
+    "Systran/faster-whisper-large-v3-turbo",
+    "Systran/faster-whisper-small",
+]
 
-LLM_MLX_MODELS = fetch_hf_models(filter_tags=["mlx"], search_query="gemma", fallback=[
+FALLBACK_LLM_MLX_MODELS = [
     "mlx-community/gemma-4-12b-it-4bit",
-    "mlx-community/gemma-4-31b-it-4bit"
-])
+    "mlx-community/gemma-4-31b-it-4bit",
+]
 
-LLM_GGUF_MODELS = fetch_hf_models(filter_tags=["gguf"], search_query="gemma", fallback=[
-    "bartowski/gemma-2-9b-it-GGUF"
-])
+FALLBACK_LLM_GGUF_MODELS = [
+    "bartowski/gemma-4-9b-it-GGUF",
+    "bartowski/gemma-2-9b-it-GGUF",
+]
+
+def fetch_hf_models(filter_tags=None, search_query=None, limit=10, fallback=None):
+    """Discover the most downloaded models on the HuggingFace Hub via the
+    public REST API (same endpoint the app UI queries)."""
+    try:
+        params = {"sort": "downloads", "direction": -1, "limit": limit}
+        if filter_tags:
+            params["filter"] = filter_tags
+        if search_query:
+            params["search"] = search_query
+        r = requests.get("https://huggingface.co/api/models", params=params, timeout=10)
+        if r.status_code == 200:
+            ids = [m["id"] for m in r.json() if m.get("id")]
+            if ids:
+                return ids
+    except Exception:
+        pass
+    return fallback or []
+
+def list_available_models():
+    """Snapshot of discoverable models + environment info, for the bridge's
+    list_models action. Never called at import time."""
+    result = {
+        "has_mlx": HAS_MLX,
+        "platform": platform.system().lower(),
+        "machine": platform.machine(),
+    }
+    if HAS_MLX:
+        result["whisper_mlx"] = fetch_hf_models(
+            filter_tags=["mlx", "whisper"], fallback=FALLBACK_WHISPER_MLX_MODELS)
+        result["llm_mlx"] = fetch_hf_models(
+            filter_tags=["mlx"], search_query="gemma", fallback=FALLBACK_LLM_MLX_MODELS)
+    result["whisper_cross"] = fetch_hf_models(
+        search_query="faster-whisper", fallback=FALLBACK_WHISPER_CROSS_MODELS)
+    result["llm_gguf"] = fetch_hf_models(
+        filter_tags=["gguf"], search_query="gemma", fallback=FALLBACK_LLM_GGUF_MODELS)
+    result["ollama"] = fetch_ollama_models()
+    return result
 
 def fetch_ollama_models():
     try:
         r = requests.get("http://localhost:11434/api/tags", timeout=1)
         if r.status_code == 200:
             return [m["name"] for m in r.json().get("models", [])]
-    except:
+    except Exception:
         pass
-    return ["llama3.1", "gemma2", "phi3", "mistral"]
+    return []
 
 # --- STORAGE LOGIC ---
 def get_subjects(export_dir):
@@ -116,7 +155,7 @@ def generate_notes(transcript, prompt_type, output_lang, backend, model_id):
         yield "🧠 Generating notes with MLX (please wait for full response)..."
         raw_output = generate(model, tokenizer, prompt=prompt, max_tokens=1024, verbose=True)
         yield raw_output
-    elif backend == "Windows/Linux (GGUF)":
+    elif backend in ("Universal (GGUF)", "Windows/Linux (GGUF)"):
         from llama_cpp import Llama
         
         if len(model_id.split("/")) > 2:

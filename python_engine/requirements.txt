@@ -1,7 +1,12 @@
-mlx-whisper
-mlx-lm
+# MLX only exists on Apple Silicon (arm64 macOS). The environment markers keep
+# Windows/Linux venvs clean so the PyInstaller build works on all three OSs.
+mlx-whisper; sys_platform == "darwin" and platform_machine == "arm64"
+mlx-lm; sys_platform == "darwin" and platform_machine == "arm64"
+
 urllib3<2
 faster-whisper
+# llama-cpp-python ships prebuilt wheels for macOS; on Windows/Linux pip
+# compiles it from source and requires a C/C++ toolchain (MSVC / gcc).
 llama-cpp-python
 imageio-ffmpeg
 pyinstaller

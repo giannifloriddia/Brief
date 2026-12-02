@@ -19,12 +19,14 @@ object Engine {
 
     private fun getPythonExecutable(): List<String> {
         val os = System.getProperty("os.name").lowercase()
-        val executableName = if (os.contains("win")) "bridge.exe" else "bridge"
+        val isWindows = os.contains("win")
+        val executableName = if (isWindows) "bridge.exe" else "bridge"
 
         // 1. Local development: use the venv + bridge.py directly
         //    The venv only exists in the project directory, never inside the installed app,
         //    so this check is safe and gives the most reliable dev experience.
-        val localVenv = File(System.getProperty("user.dir"), "venv/bin/python")
+        val venvPythonPath = if (isWindows) "venv/Scripts/python.exe" else "venv/bin/python"
+        val localVenv = File(System.getProperty("user.dir"), venvPythonPath)
         if (localVenv.exists()) {
             val bridgePath = File(System.getProperty("user.dir"), "python_engine/bridge.py")
             return listOf(localVenv.absolutePath, bridgePath.absolutePath)
@@ -127,7 +129,7 @@ object Engine {
         backend: String,
         modelId: String
     ): Flow<Any> = flow {
-        if (backend == "Ollama (Local API)") {
+        if (backend == Backends.OLLAMA) {
             // [Ollama Logic remains completely untouched]
             val langInstruction = " Write the notes strictly in $outputLang."
             val basePrompt = when (promptType) {
