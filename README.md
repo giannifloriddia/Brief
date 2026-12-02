@@ -112,6 +112,14 @@ To package Brief into a native installer for your current operating system, run:
 
 # On Windows
 gradlew.bat packageDistributionForCurrentOS
+
+#If that does not work, try:
+# On Mac/Linux
+./gradlew createDistributable
+
+#On Windows
+gradlew.bat createDistributable
+
 ```
 Once the build completes, your standalone installer (e.g., `Brief.dmg` on Mac or `Brief.msi` on Windows) will be located inside the `build/compose/binaries/main/` folder!
 
