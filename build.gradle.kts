@@ -100,6 +100,21 @@ fun venvCfgVersion(venvDir: File): String? {
         ?.removePrefix("version =")?.trim()?.substringBeforeLast(".")
 }
 
+// A venv can exist with the right interpreter yet be empty: pip installs all
+// requirements in one transaction, and if any package fails to build (e.g.
+// llama-cpp-python with no compiler) NOTHING gets installed. Probe key imports
+// so such a venv is detected and re-provisioned instead of producing cryptic
+// ModuleNotFoundError crashes at transcription time.
+fun venvHasEngineDeps(): Boolean = try {
+    val proc = ProcessBuilder(venvPythonFile.absolutePath, "-c", "import requests, faster_whisper")
+        .redirectErrorStream(true)
+        .start()
+    proc.inputStream.readBytes()
+    proc.waitFor() == 0
+} catch (e: Exception) {
+    false
+}
+
 val skipPythonEngine = providers.gradleProperty("brief.skipPythonEngine").orNull?.toBoolean() ?: false
 val pythonEngineEnabled = !skipPythonEngine
 
@@ -231,11 +246,13 @@ val setupPythonEngineVenv = tasks.register<SetupPythonEngineVenvTask>("setupPyth
     venvDir.set(venvDirFile)
     venvPython.set(venvPythonFile)
     stampFile.set(venvDirFile.resolve(".brief-venv-setup.stamp"))
-    // Self-heal: rebuild when the venv interpreter is gone (broken symlinks)
-    // or was created from a different Python than the selected launcher.
+    // Self-heal: rebuild when the venv interpreter is gone (broken symlinks),
+    // was created from a different Python than the selected launcher, or is
+    // missing its dependencies (half-destroyed by a failed pip transaction).
     outputs.upToDateWhen {
         runCatching { venvPythonFile.toPath().toRealPath() }.isSuccess &&
-            venvCfgVersion(venvDirFile) == pythonLauncherVersionStr
+            venvCfgVersion(venvDirFile) == pythonLauncherVersionStr &&
+            venvHasEngineDeps()
     }
 }
 

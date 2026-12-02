@@ -5,6 +5,9 @@ mlx-lm; sys_platform == "darwin" and platform_machine == "arm64"
 
 urllib3<2
 faster-whisper
+# PyAV 19 removed av.open(metadata_errors=...) which faster-whisper 1.2.1
+# still passes (SYSTRAN/faster-whisper#1495). Pin until upstream releases a fix.
+av<19
 # llama-cpp-python ships prebuilt wheels for macOS; on Windows/Linux pip
 # compiles it from source and requires a C/C++ toolchain (MSVC / gcc).
 llama-cpp-python

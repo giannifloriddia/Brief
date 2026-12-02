@@ -80,16 +80,20 @@ Brief relies on a Python bridge for local Whisper and LLM inference. The `venv` 
 
 If you prefer to set it up manually (e.g., to iterate on the Python engine outside Gradle):
 
+> **Important:** create the venv with Python 3.11 - 3.13, not whatever `python3` points to. On very new interpreters (e.g. 3.15) PyAV has no prebuilt wheels and the install fails in a long pip backtracking loop. The Gradle build picks a suitable interpreter automatically; manual setup does not.
+>
+> Also delete any existing venv before switching interpreters: `rm -rf venv`. Re-creating a venv with a different Python on top of an old one leaves broken symlinks.
+
 **Mac / Linux:**
 ```bash
-python3 -m venv venv
+python3.13 -m venv venv        # or python3.12 / python3.11
 source venv/bin/activate
 pip install -r python_engine/requirements.txt
 ```
 
 **Windows:**
 ```powershell
-python -m venv venv
+py -3.12 -m venv venv
 .\venv\Scripts\activate
 pip install -r python_engine/requirements.txt
 ```
